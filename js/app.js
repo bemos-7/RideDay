@@ -1,8 +1,8 @@
 import { fetchForecast } from './weather.js';
 import { rateDay, ratingColor } from './rating.js';
 
-const DEFAULT_LAT = 42.9849;
-const DEFAULT_LON = 47.5047;
+const DEFAULT_LAT = 42.9755;
+const DEFAULT_LON = 47.4647;
 
 const state = {
   location: { latitude: DEFAULT_LAT, longitude: DEFAULT_LON },
