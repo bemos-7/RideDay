@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <title>RideDay</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180.png" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- Settings modal -->
+  <div id="settings-modal" class="modal-backdrop">
+    <div class="modal">
+      <h2>Настройки</h2>
+      <div class="row">
+        <label for="lat-input">Широта</label>
+        <input id="lat-input" type="text" inputmode="decimal" />
+      </div>
+      <div class="row">
+        <label for="lon-input">Долгота</label>
+        <input id="lon-input" type="text" inputmode="decimal" />
+      </div>
+      <div class="actions">
+        <button id="settings-close" class="btn-secondary">Закрыть</button>
+        <button id="settings-save" class="btn-primary">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail modal -->
+  <div id="detail-modal" class="modal-backdrop">
+    <div class="modal">
+      <h2 id="detail-title"></h2>
+      <div>Рейтинг: <strong id="detail-rating"></strong></div>
+      <div class="detail-list" id="detail-list"></div>
+      <ul class="reasons-list" id="detail-reasons"></ul>
+      <div class="far-warning" id="detail-far" style="display:none;">⚠ Прогноз на этот день имеет низкую точность</div>
+      <div class="actions">
+        <button id="detail-close" class="btn-secondary">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
