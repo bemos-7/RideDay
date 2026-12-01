@@ -536,6 +536,7 @@ function startSnow() {
 
 // --- init ---
 loadLocation();
+render();
 initModals();
 startSnow();
 loadForecast();
