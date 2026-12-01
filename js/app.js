@@ -337,7 +337,7 @@ function renderMapView() {
   mapWrap.appendChild(mapDiv);
   const hint = document.createElement('div');
   hint.className = 'map-hint';
-  hint.textContent = 'Нажмите на карту, чтобы выбрать точку. Или найдите город через поиск.';
+  hint.textContent = 'Нажмите на карту, чтобы выбрать точку. Или найдите город через поиск. Данные карты © OpenStreetMap.';
   mapWrap.appendChild(hint);
   wrap.appendChild(mapWrap);
 
@@ -453,10 +453,10 @@ function initMap() {
     state.map = null;
     state.marker = null;
   }
-  state.map = L.map(container).setView([state.location.latitude, state.location.longitude], 12);
+  state.map = L.map(container, { attributionControl: false }).setView([state.location.latitude, state.location.longitude], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    attribution: '&copy; OpenStreetMap'
+    attribution: ''
   }).addTo(state.map);
   state.marker = L.marker([state.location.latitude, state.location.longitude]).addTo(state.map);
   state.map.on('click', (e) => {
