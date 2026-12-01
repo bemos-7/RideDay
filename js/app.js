@@ -337,7 +337,7 @@ function renderMapView() {
   mapWrap.appendChild(mapDiv);
   const hint = document.createElement('div');
   hint.className = 'map-hint';
-  hint.textContent = 'Нажмите на карту, чтобы выбрать точку. Или найдите город через поиск. Данные карты © OpenStreetMap.';
+  hint.textContent = 'Нажмите на карту, чтобы выбрать точку. Или найдите город через поиск.';
   mapWrap.appendChild(hint);
   wrap.appendChild(mapWrap);
 
