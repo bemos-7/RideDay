@@ -1,3 +1,37 @@
+export async function fetchHourly(latitude, longitude, days = 16) {
+  const params = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    hourly: 'temperature_2m,precipitation,weather_code,wind_speed_10m',
+    timezone: 'auto',
+    forecast_days: String(days)
+  });
+  const url = `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('bad response');
+  const data = await res.json();
+  const h = data.hourly;
+  const count = h.time.length;
+  const result = [];
+  for (let i = 0; i < count; i++) {
+    const t = h.time[i]; // "YYYY-MM-DDTHH:00"
+    const [datePart, timePart] = t.split('T');
+    const [y, m, d] = datePart.split('-').map(Number);
+    const date = new Date(y, m - 1, d);
+    const hour = Number(timePart.split(':')[0]);
+    result.push({
+      date,
+      hour,
+      time: timePart.slice(0,5),
+      temperature: h.temperature_2m?.[i] ?? 0,
+      precipitation: h.precipitation?.[i] ?? 0,
+      weatherCode: h.weather_code?.[i] ?? 0,
+      windSpeed: h.wind_speed_10m?.[i] ?? 0
+    });
+  }
+  return result;
+}
+
 export async function fetchForecast(latitude, longitude, days = 16) {
   const params = new URLSearchParams({
     latitude: String(latitude),

@@ -1,4 +1,4 @@
-import { fetchForecast, weatherIcon, weatherText } from './weather.js';
+import { fetchForecast, fetchHourly, weatherIcon, weatherText } from './weather.js';
 import { rateDay, ratingColor } from './rating.js';
 
 const DEFAULT_LAT = 42.9755;
@@ -9,6 +9,7 @@ const state = {
   locationName: 'Альбурикент',
   ratedDays: [],
   bestDates: [],
+  hourly: [],
   isLoading: false,
   errorMessage: null,
   month: new Date(),
@@ -57,7 +58,10 @@ async function loadForecast() {
   state.errorMessage = null;
   if (state.currentTab === 'forecast') renderView();
   try {
-    const days = await fetchForecast(state.location.latitude, state.location.longitude, 16);
+    const [days, hourly] = await Promise.all([
+      fetchForecast(state.location.latitude, state.location.longitude, 16),
+      fetchHourly(state.location.latitude, state.location.longitude, 16)
+    ]);
     const rated = [];
     for (let i = 0; i < days.length; i++) {
       const previous = days.slice(0, i);
@@ -66,6 +70,7 @@ async function loadForecast() {
     }
     state.ratedDays = rated;
     state.bestDates = [...rated].sort((a,b) => b.rating - a.rating).slice(0,3);
+    state.hourly = hourly;
   } catch (e) {
     state.errorMessage = 'Не удалось загрузить прогноз. Проверьте подключение к интернету.';
   }
@@ -491,6 +496,28 @@ function openDetail(day) {
   reasons.innerHTML = d.reasons.map(r => `<li>${r}</li>`).join('');
   const far = document.getElementById('detail-far');
   far.style.display = d.isFarForecast ? 'flex' : 'none';
+
+  // hourly forecast for this day
+  const hourlyEl = document.getElementById('detail-hourly');
+  hourlyEl.innerHTML = '';
+  const dayStart = startOfDay(d.weather.date);
+  const hours = state.hourly.filter(h => startOfDay(h.date).getTime() === dayStart.getTime());
+  if (hours.length === 0) {
+    hourlyEl.innerHTML = '<div style="color:var(--muted);font-size:13px;">Нет данных по часам</div>';
+  } else {
+    for (const h of hours) {
+      const item = document.createElement('div');
+      item.className = 'hourly-item';
+      item.innerHTML = `
+        <div class="h">${h.time}</div>
+        <div class="ic">${weatherIcon(h.weatherCode)}</div>
+        <div class="t">${Math.round(h.temperature)}°</div>
+        <div class="p">${h.precipitation.toFixed(1)} мм</div>
+      `;
+      hourlyEl.appendChild(item);
+    }
+  }
+
   document.getElementById('detail-modal').classList.add('open');
 }
 function closeDetail() {
