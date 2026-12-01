@@ -1,4 +1,4 @@
-import { fetchForecast } from './weather.js';
+import { fetchForecast, weatherIcon, weatherText } from './weather.js';
 import { rateDay, ratingColor } from './rating.js';
 
 const DEFAULT_LAT = 42.9755;
@@ -189,6 +189,7 @@ function renderForecastView() {
       const btn = document.createElement('button');
       btn.className = 'best-card';
       btn.innerHTML = `
+        <div style="font-size:26px;line-height:1;margin-right:4px;">${weatherIcon(day.weather.weatherCode)}</div>
         <div>
           <div class="date">${fmtDate(day.weather.date)}</div>
           <div class="reasons">${day.reasons.slice(0,2).join(' • ')}</div>
@@ -463,10 +464,10 @@ function openDetail(day) {
   document.getElementById('detail-rating').className = `rating-${ratingClass(d.rating)}`;
   const list = document.getElementById('detail-list');
   list.innerHTML = `
+    <div class="detail-row"><span class="label">Погода</span><span class="value">${weatherIcon(d.weather.weatherCode)} ${weatherText(d.weather.weatherCode)}</span></div>
     <div class="detail-row"><span class="label">Температура</span><span class="value">${Math.round(d.weather.tempMin)}…${Math.round(d.weather.tempMax)} °C</span></div>
     <div class="detail-row"><span class="label">Осадки</span><span class="value">${d.weather.precipitationSum.toFixed(1)} мм, вероятность ${d.weather.precipitationProbability}%</span></div>
     <div class="detail-row"><span class="label">Ветер</span><span class="value">${Math.round(d.weather.windSpeedMax)} км/ч, порывы до ${Math.round(d.weather.windGustsMax)} км/ч</span></div>
-    <div class="detail-row"><span class="label">Код погоды</span><span class="value">${d.weather.weatherCode}</span></div>
   `;
   const reasons = document.getElementById('detail-reasons');
   reasons.innerHTML = d.reasons.map(r => `<li>${r}</li>`).join('');
