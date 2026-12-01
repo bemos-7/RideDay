@@ -6,47 +6,50 @@ const DEFAULT_LON = 47.4647;
 
 const state = {
   location: { latitude: DEFAULT_LAT, longitude: DEFAULT_LON },
+  locationName: 'Альбурикент',
   ratedDays: [],
   bestDates: [],
   isLoading: false,
   errorMessage: null,
   month: new Date(),
   selectedDay: null,
-  showSettings: false
+  showSettings: false,
+  currentTab: 'forecast',
+  map: null,
+  marker: null,
+  searchQuery: '',
+  searchResults: [],
+  searching: false,
+  mapInitialized: false
 };
 
 // --- storage ---
 function loadLocation() {
   const lat = localStorage.getItem('location.latitude');
   const lon = localStorage.getItem('location.longitude');
+  const name = localStorage.getItem('location.name');
   if (lat !== null && lon !== null) {
     state.location = { latitude: Number(lat), longitude: Number(lon) };
   }
+  if (name) state.locationName = name;
 }
-function saveLocation(lat, lon) {
+function saveLocation(lat, lon, name) {
   localStorage.setItem('location.latitude', String(lat));
   localStorage.setItem('location.longitude', String(lon));
+  if (name) localStorage.setItem('location.name', name);
   state.location = { latitude: lat, longitude: lon };
+  if (name) state.locationName = name;
 }
 
 // --- helpers ---
-function startOfDay(d) {
-  const x = new Date(d);
-  x.setHours(0,0,0,0);
-  return x;
-}
+function startOfDay(d) { const x = new Date(d); x.setHours(0,0,0,0); return x; }
 function isFar(date) {
   const diff = (startOfDay(date) - startOfDay(new Date())) / 86400000;
   return diff > 7;
 }
 function ratingClass(r) { return ratingColor(r); }
-
-function fmtDate(d) {
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
-}
-function fmtDateFull(d) {
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
-}
+function fmtDate(d) { return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }); }
+function fmtDateFull(d) { return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); }
 
 // --- data ---
 async function loadForecast() {
@@ -96,64 +99,108 @@ function render() {
   header.innerHTML = `<h1>Когда лучше поехать кататься?</h1><p>Лучшие даты для конной прогулки по прогнозу погоды</p>`;
   container.appendChild(header);
 
+  // tabs
+  const tabs = document.createElement('div');
+  tabs.className = 'tabs';
+  for (const t of [{id:'forecast', label:'Прогноз'}, {id:'map', label:'Карта'}]) {
+    const btn = document.createElement('button');
+    btn.className = 'tab' + (state.currentTab === t.id ? ' active' : '');
+    btn.textContent = t.label;
+    btn.addEventListener('click', () => {
+      state.currentTab = t.id;
+      render();
+      if (t.id === 'map') initMap();
+    });
+    tabs.appendChild(btn);
+  }
+  container.appendChild(tabs);
+
+  const view = document.createElement('div');
+  view.className = 'view';
+  if (state.currentTab === 'forecast') {
+    view.appendChild(renderForecastView());
+  } else {
+    view.appendChild(renderMapView());
+  }
+  container.appendChild(view);
+
+  app.appendChild(container);
+
+  if (state.currentTab === 'map') {
+    // init after DOM inserted
+    setTimeout(initMap, 50);
+  }
+}
+
+function renderForecastView() {
+  const wrap = document.createElement('div');
   if (state.isLoading) {
     const loading = document.createElement('div');
     loading.className = 'loading';
     loading.innerHTML = `<div class="spinner"></div>Загрузка прогноза…`;
-    container.appendChild(loading);
-  } else if (state.errorMessage) {
+    wrap.appendChild(loading);
+    return wrap;
+  }
+  if (state.errorMessage) {
     const err = document.createElement('div');
     err.className = 'error-box';
     err.innerHTML = `<div>${state.errorMessage}</div><button>Повторить</button>`;
     err.querySelector('button').addEventListener('click', () => loadForecast());
-    container.appendChild(err);
-  } else {
-    // best dates
-    const bestSection = document.createElement('div');
-    bestSection.style.marginBottom = '16px';
-    const bt = document.createElement('h2');
-    bt.className = 'section-title';
-    bt.textContent = 'Три лучшие даты';
-    bestSection.appendChild(bt);
-    if (state.bestDates.length === 0) {
-      const t = document.createElement('div');
-      t.style.color = 'var(--muted)';
-      t.textContent = 'Нет данных';
-      bestSection.appendChild(t);
-    } else {
-      for (const day of state.bestDates) {
-        const btn = document.createElement('button');
-        btn.className = 'best-card';
-        btn.innerHTML = `
-          <div>
-            <div class="date">${fmtDate(day.weather.date)}</div>
-            <div class="reasons">${day.reasons.slice(0,2).join(' • ')}</div>
-          </div>
-          <div class="rating rating-${ratingClass(day.rating)}">${day.rating}</div>
-        `;
-        btn.addEventListener('click', () => openDetail(day));
-        bestSection.appendChild(btn);
-      }
-    }
-    container.appendChild(bestSection);
-
-    // calendar
-    const calSection = document.createElement('div');
-    const ct = document.createElement('h2');
-    ct.className = 'section-title';
-    ct.textContent = 'Календарь';
-    calSection.appendChild(ct);
-    calSection.appendChild(renderCalendar());
-    container.appendChild(calSection);
-
-    // far forecast warning
-    const warn = document.createElement('div');
-    warn.className = 'warning';
-    warn.innerHTML = `⚠ Прогноз на срок более 7 дней имеет низкую точность`;
-    container.appendChild(warn);
+    wrap.appendChild(err);
+    return wrap;
   }
 
-  app.appendChild(container);
+  // location line
+  const loc = document.createElement('div');
+  loc.style.cssText = 'font-size:13px;color:var(--muted);margin-bottom:12px;';
+  loc.textContent = `📍 ${state.locationName} (${state.location.latitude.toFixed(4)}, ${state.location.longitude.toFixed(4)})`;
+  wrap.appendChild(loc);
+
+  // best dates
+  const bestSection = document.createElement('div');
+  bestSection.style.marginBottom = '16px';
+  const bt = document.createElement('h2');
+  bt.className = 'section-title';
+  bt.textContent = 'Три лучшие даты';
+  bestSection.appendChild(bt);
+  if (state.bestDates.length === 0) {
+    const t = document.createElement('div');
+    t.style.color = 'var(--muted)';
+    t.textContent = 'Нет данных';
+    bestSection.appendChild(t);
+  } else {
+    for (const day of state.bestDates) {
+      const btn = document.createElement('button');
+      btn.className = 'best-card';
+      btn.innerHTML = `
+        <div>
+          <div class="date">${fmtDate(day.weather.date)}</div>
+          <div class="reasons">${day.reasons.slice(0,2).join(' • ')}</div>
+        </div>
+        <div class="rating rating-${ratingClass(day.rating)}">${day.rating}</div>
+      `;
+      btn.addEventListener('click', () => openDetail(day));
+      bestSection.appendChild(btn);
+    }
+  }
+  wrap.appendChild(bestSection);
+
+  // calendar
+  const calSection = document.createElement('div');
+  const ct = document.createElement('h2');
+  ct.className = 'section-title';
+  ct.textContent = 'Календарь';
+  calSection.appendChild(ct);
+  calSection.appendChild(renderCalendar());
+  wrap.appendChild(calSection);
+
+  // far forecast warning
+  const warn = document.createElement('div');
+  warn.className = 'warning';
+  warn.innerHTML = `⚠ Прогноз на срок более 7 дней имеет низкую точность`;
+  wrap.appendChild(warn);
+
+  return wrap;
 }
 
 function renderCalendar() {
@@ -228,6 +275,135 @@ function renderCalendar() {
   return cal;
 }
 
+function renderMapView() {
+  const wrap = document.createElement('div');
+  wrap.className = 'map-view';
+
+  // search
+  const searchBox = document.createElement('div');
+  searchBox.className = 'search-box';
+  const input = document.createElement('input');
+  input.className = 'search-input';
+  input.type = 'text';
+  input.placeholder = 'Поиск города…';
+  input.value = state.searchQuery;
+  input.addEventListener('input', (e) => {
+    state.searchQuery = e.target.value;
+    debounceSearch();
+  });
+  searchBox.appendChild(input);
+
+  const results = document.createElement('ul');
+  results.className = 'search-results';
+  if (state.searching) {
+    const li = document.createElement('li');
+    li.textContent = 'Поиск…';
+    li.style.color = 'var(--muted)';
+    results.appendChild(li);
+  } else if (state.searchResults.length) {
+    for (const r of state.searchResults) {
+      const li = document.createElement('li');
+      li.innerHTML = `<div class="name">${r.name}</div><div class="sub">${[r.admin1, r.country].filter(Boolean).join(', ')}</div>`;
+      li.addEventListener('click', () => selectCity(r));
+      results.appendChild(li);
+    }
+  }
+  searchBox.appendChild(results);
+  wrap.appendChild(searchBox);
+
+  // map
+  const mapWrap = document.createElement('div');
+  mapWrap.className = 'map-wrap';
+  const mapDiv = document.createElement('div');
+  mapDiv.id = 'map';
+  mapWrap.appendChild(mapDiv);
+  const hint = document.createElement('div');
+  hint.className = 'map-hint';
+  hint.textContent = 'Нажмите на карту, чтобы выбрать точку. Или найдите город через поиск.';
+  mapWrap.appendChild(hint);
+  wrap.appendChild(mapWrap);
+
+  return wrap;
+}
+
+let searchTimer = null;
+function debounceSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(doSearch, 350);
+}
+async function doSearch() {
+  const q = state.searchQuery.trim();
+  if (q.length < 2) {
+    state.searchResults = [];
+    render();
+    return;
+  }
+  state.searching = true;
+  render();
+  try {
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=ru`;
+    const res = await fetch(url);
+    const data = await res.json();
+    state.searchResults = data.results || [];
+  } catch {
+    state.searchResults = [];
+  }
+  state.searching = false;
+  render();
+}
+
+function selectCity(r) {
+  saveLocation(r.latitude, r.longitude, r.name);
+  state.searchQuery = '';
+  state.searchResults = [];
+  state.currentTab = 'forecast';
+  render();
+  loadForecast();
+  // update marker if map exists
+  updateMarker();
+}
+
+function updateMarker() {
+  if (!state.map || !window.L) return;
+  const lat = state.location.latitude;
+  const lon = state.location.longitude;
+  if (state.marker) {
+    state.marker.setLatLng([lat, lon]);
+  } else {
+    state.marker = L.marker([lat, lon]).addTo(state.map);
+  }
+  state.map.setView([lat, lon], state.map.getZoom() || 12);
+}
+
+function initMap() {
+  if (state.mapInitialized) {
+    // just refresh size
+    if (state.map) state.map.invalidateSize();
+    updateMarker();
+    return;
+  }
+  if (!window.L) return;
+  const container = document.getElementById('map');
+  if (!container) return;
+  state.map = L.map(container).setView([state.location.latitude, state.location.longitude], 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(state.map);
+  state.marker = L.marker([state.location.latitude, state.location.longitude]).addTo(state.map);
+  state.map.on('click', (e) => {
+    const { lat, lng } = e.latlng;
+    saveLocation(lat, lng, null);
+    state.locationName = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    localStorage.setItem('location.name', state.locationName);
+    updateMarker();
+    loadForecast();
+    state.currentTab = 'forecast';
+    render();
+  });
+  state.mapInitialized = true;
+}
+
 // --- modals ---
 function openSettings() {
   const backdrop = document.getElementById('settings-modal');
@@ -254,32 +430,25 @@ function openDetail(day) {
   const reasons = document.getElementById('detail-reasons');
   reasons.innerHTML = d.reasons.map(r => `<li>${r}</li>`).join('');
   const far = document.getElementById('detail-far');
-  if (d.isFarForecast) {
-    far.style.display = 'flex';
-  } else {
-    far.style.display = 'none';
-  }
+  far.style.display = d.isFarForecast ? 'flex' : 'none';
   document.getElementById('detail-modal').classList.add('open');
 }
 function closeDetail() {
   document.getElementById('detail-modal').classList.remove('open');
 }
 
-// --- init ---
 function initModals() {
   document.getElementById('settings-save').addEventListener('click', () => {
     const lat = Number(document.getElementById('lat-input').value);
     const lon = Number(document.getElementById('lon-input').value);
     if (Number.isFinite(lat) && Number.isFinite(lon)) {
-      saveLocation(lat, lon);
+      saveLocation(lat, lon, state.locationName);
       closeSettings();
       loadForecast();
     }
   });
   document.getElementById('settings-close').addEventListener('click', closeSettings);
   document.getElementById('detail-close').addEventListener('click', closeDetail);
-
-  // close on backdrop click
   for (const id of ['settings-modal','detail-modal']) {
     document.getElementById(id).addEventListener('click', (e) => {
       if (e.target.id === id) e.target.classList.remove('open');
@@ -287,13 +456,45 @@ function initModals() {
   }
 }
 
+// --- snow ---
+function startSnow() {
+  const canvas = document.getElementById('snow');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  let w = canvas.width = window.innerWidth;
+  let h = canvas.height = window.innerHeight;
+  window.addEventListener('resize', () => {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+  });
+  const flakes = Array.from({length: 70}, () => ({
+    x: Math.random() * w,
+    y: Math.random() * h,
+    r: Math.random() * 2.5 + 0.8,
+    speed: Math.random() * 0.8 + 0.3,
+    drift: Math.random() * 0.6 - 0.3,
+    opacity: Math.random() * 0.5 + 0.3
+  }));
+  function frame() {
+    ctx.clearRect(0, 0, w, h);
+    for (const f of flakes) {
+      f.y += f.speed;
+      f.x += f.drift;
+      if (f.y > h) { f.y = -5; f.x = Math.random() * w; }
+      if (f.x > w) f.x = 0;
+      if (f.x < 0) f.x = w;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255,255,255,${f.opacity})`;
+      ctx.fill();
+    }
+    requestAnimationFrame(frame);
+  }
+  frame();
+}
+
+// --- init ---
 loadLocation();
 initModals();
+startSnow();
 loadForecast();
-
-// register service worker
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  });
-}

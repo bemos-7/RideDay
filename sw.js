@@ -1,4 +1,4 @@
-const CACHE = 'rideday-v4';
+const CACHE = 'rideday-v5';
 const SHELL = [
   '/',
   '/index.html',
