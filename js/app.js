@@ -87,11 +87,6 @@ function render() {
   const title = document.createElement('h1');
   title.textContent = 'RideDay';
   topbar.appendChild(title);
-  const settingsBtn = document.createElement('button');
-  settingsBtn.className = 'icon-btn';
-  settingsBtn.textContent = '⚙';
-  settingsBtn.addEventListener('click', () => openSettings());
-  topbar.appendChild(settingsBtn);
   container.appendChild(topbar);
 
   const header = document.createElement('div');
@@ -308,7 +303,7 @@ function renderMapView() {
   const input = document.createElement('input');
   input.className = 'search-input';
   input.type = 'text';
-  input.placeholder = 'Поиск города…';
+  input.placeholder = 'Поиск города или координаты (lat, lon)…';
   input.value = state.searchQuery;
   input.addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
@@ -373,10 +368,33 @@ function debounceSearch() {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(doSearch, 350);
 }
+function parseCoords(q) {
+  const m = q.trim().match(/^(-?\d+(?:[.,]\d+)?)\s*[,\s]\s*(-?\d+(?:[.,]\d+)?)$/);
+  if (!m) return null;
+  const lat = Number(m[1].replace(',', '.'));
+  const lon = Number(m[2].replace(',', '.'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
 async function doSearch() {
   const q = state.searchQuery.trim();
   if (q.length < 2) {
     state.searchResults = [];
+    refreshSearchResults();
+    return;
+  }
+  const coords = parseCoords(q);
+  if (coords) {
+    state.searchResults = [{
+      name: 'Координаты',
+      admin1: `${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)}`,
+      country: '',
+      latitude: coords.lat,
+      longitude: coords.lon
+    }];
+    state.searching = false;
     refreshSearchResults();
     return;
   }
@@ -395,13 +413,15 @@ async function doSearch() {
 }
 
 function selectCity(r) {
-  saveLocation(r.latitude, r.longitude, r.name);
+  const name = r.name === 'Координаты'
+    ? `${r.latitude.toFixed(4)}, ${r.longitude.toFixed(4)}`
+    : r.name;
+  saveLocation(r.latitude, r.longitude, name);
   state.searchQuery = '';
   state.searchResults = [];
   state.currentTab = 'forecast';
   render();
   loadForecast();
-  // update marker if map exists
   updateMarker();
 }
 
@@ -447,15 +467,6 @@ function initMap() {
 }
 
 // --- modals ---
-function openSettings() {
-  const backdrop = document.getElementById('settings-modal');
-  document.getElementById('lat-input').value = state.location.latitude;
-  document.getElementById('lon-input').value = state.location.longitude;
-  backdrop.classList.add('open');
-}
-function closeSettings() {
-  document.getElementById('settings-modal').classList.remove('open');
-}
 function openDetail(day) {
   state.selectedDay = day;
   const d = day;
@@ -480,20 +491,11 @@ function closeDetail() {
 }
 
 function initModals() {
-  document.getElementById('settings-save').addEventListener('click', () => {
-    const lat = Number(document.getElementById('lat-input').value);
-    const lon = Number(document.getElementById('lon-input').value);
-    if (Number.isFinite(lat) && Number.isFinite(lon)) {
-      saveLocation(lat, lon, state.locationName);
-      closeSettings();
-      loadForecast();
-    }
-  });
-  document.getElementById('settings-close').addEventListener('click', closeSettings);
   document.getElementById('detail-close').addEventListener('click', closeDetail);
-  for (const id of ['settings-modal','detail-modal']) {
-    document.getElementById(id).addEventListener('click', (e) => {
-      if (e.target.id === id) e.target.classList.remove('open');
+  const dm = document.getElementById('detail-modal');
+  if (dm) {
+    dm.addEventListener('click', (e) => {
+      if (e.target.id === 'detail-modal') dm.classList.remove('open');
     });
   }
 }
