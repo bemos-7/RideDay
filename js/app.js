@@ -438,15 +438,21 @@ function updateMarker() {
 }
 
 function initMap() {
-  if (state.mapInitialized) {
-    // just refresh size
-    if (state.map) state.map.invalidateSize();
-    updateMarker();
-    return;
-  }
   if (!window.L) return;
   const container = document.getElementById('map');
   if (!container) return;
+  // If map already bound to this container, just refresh.
+  if (state.map && state.map.getContainer() === container) {
+    state.map.invalidateSize();
+    updateMarker();
+    return;
+  }
+  // Remove old map instance if bound to a detached container.
+  if (state.map) {
+    try { state.map.remove(); } catch (e) {}
+    state.map = null;
+    state.marker = null;
+  }
   state.map = L.map(container).setView([state.location.latitude, state.location.longitude], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
@@ -463,7 +469,8 @@ function initMap() {
     state.currentTab = 'forecast';
     render();
   });
-  state.mapInitialized = true;
+  // Ensure tiles render after container is visible.
+  setTimeout(() => { if (state.map) state.map.invalidateSize(); }, 100);
 }
 
 // --- modals ---
