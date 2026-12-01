@@ -55,7 +55,7 @@ function fmtDateFull(d) { return d.toLocaleDateString('ru-RU', { day: 'numeric',
 async function loadForecast() {
   state.isLoading = true;
   state.errorMessage = null;
-  render();
+  if (state.currentTab === 'forecast') renderView();
   try {
     const days = await fetchForecast(state.location.latitude, state.location.longitude, 16);
     const rated = [];
@@ -70,7 +70,7 @@ async function loadForecast() {
     state.errorMessage = 'Не удалось загрузить прогноз. Проверьте подключение к интернету.';
   }
   state.isLoading = false;
-  render();
+  if (state.currentTab === 'forecast') renderView();
 }
 
 // --- render ---
@@ -105,31 +105,47 @@ function render() {
   for (const t of [{id:'forecast', label:'Прогноз'}, {id:'map', label:'Карта'}]) {
     const btn = document.createElement('button');
     btn.className = 'tab' + (state.currentTab === t.id ? ' active' : '');
+    btn.dataset.tab = t.id;
     btn.textContent = t.label;
     btn.addEventListener('click', () => {
+      if (state.currentTab === t.id) return;
       state.currentTab = t.id;
-      render();
-      if (t.id === 'map') initMap();
+      // update active classes without full rebuild
+      tabs.querySelectorAll('.tab').forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === state.currentTab);
+      });
+      renderView();
+      if (t.id === 'map') setTimeout(initMap, 50);
     });
     tabs.appendChild(btn);
   }
   container.appendChild(tabs);
 
-  const view = document.createElement('div');
-  view.className = 'view';
-  if (state.currentTab === 'forecast') {
-    view.appendChild(renderForecastView());
-  } else {
-    view.appendChild(renderMapView());
-  }
-  container.appendChild(view);
+  const viewContainer = document.createElement('div');
+  viewContainer.id = 'view-container';
+  viewContainer.className = 'view';
+  container.appendChild(viewContainer);
 
   app.appendChild(container);
 
+  renderView();
+
   if (state.currentTab === 'map') {
-    // init after DOM inserted
     setTimeout(initMap, 50);
   }
+}
+
+function renderView() {
+  const vc = document.getElementById('view-container');
+  if (!vc) return;
+  vc.innerHTML = '';
+  vc.className = 'view';
+  if (state.currentTab === 'forecast') {
+    vc.appendChild(renderForecastView());
+  } else {
+    vc.appendChild(renderMapView());
+  }
+  if (state.currentTab === 'map') setTimeout(initMap, 50);
 }
 
 function renderForecastView() {
@@ -216,7 +232,7 @@ function renderCalendar() {
     const d = new Date(state.month);
     d.setMonth(d.getMonth() - 1);
     state.month = d;
-    render();
+    refreshCalendar();
   });
   const title = document.createElement('h3');
   title.textContent = state.month.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
@@ -227,7 +243,7 @@ function renderCalendar() {
     const d = new Date(state.month);
     d.setMonth(d.getMonth() + 1);
     state.month = d;
-    render();
+    refreshCalendar();
   });
   header.appendChild(prev);
   header.appendChild(title);
@@ -273,6 +289,12 @@ function renderCalendar() {
 
   cal.appendChild(grid);
   return cal;
+}
+
+function refreshCalendar() {
+  const old = document.querySelector('.calendar');
+  if (!old || !old.parentNode) return;
+  old.parentNode.replaceChild(renderCalendar(), old);
 }
 
 function renderMapView() {
@@ -326,6 +348,25 @@ function renderMapView() {
   return wrap;
 }
 
+function refreshSearchResults() {
+  const ul = document.querySelector('.search-results');
+  if (!ul) return;
+  ul.innerHTML = '';
+  if (state.searching) {
+    const li = document.createElement('li');
+    li.textContent = 'Поиск…';
+    li.style.color = 'var(--muted)';
+    ul.appendChild(li);
+  } else if (state.searchResults.length) {
+    for (const r of state.searchResults) {
+      const li = document.createElement('li');
+      li.innerHTML = `<div class="name">${r.name}</div><div class="sub">${[r.admin1, r.country].filter(Boolean).join(', ')}</div>`;
+      li.addEventListener('click', () => selectCity(r));
+      ul.appendChild(li);
+    }
+  }
+}
+
 let searchTimer = null;
 function debounceSearch() {
   clearTimeout(searchTimer);
@@ -335,11 +376,11 @@ async function doSearch() {
   const q = state.searchQuery.trim();
   if (q.length < 2) {
     state.searchResults = [];
-    render();
+    refreshSearchResults();
     return;
   }
   state.searching = true;
-  render();
+  refreshSearchResults();
   try {
     const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=ru`;
     const res = await fetch(url);
@@ -349,7 +390,7 @@ async function doSearch() {
     state.searchResults = [];
   }
   state.searching = false;
-  render();
+  refreshSearchResults();
 }
 
 function selectCity(r) {
