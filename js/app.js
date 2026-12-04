@@ -513,6 +513,8 @@ function showRadarFrame(index) {
     r.layer = L.tileLayer(url, {
       opacity: 0.75,
       zIndex: 10,
+      maxNativeZoom: 7,
+      maxZoom: 19,
       attribution: 'RainViewer'
     }).addTo(state.map);
   }
