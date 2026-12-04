@@ -22,16 +22,6 @@ const state = {
   searchResults: [],
   searching: false,
   mapInitialized: false,
-  radar: {
-    enabled: false,
-    loaded: false,
-    frames: [],
-    nowcastFrom: 0,
-    index: 0,
-    timer: null,
-    layer: null,
-    host: ''
-  },
   precip: {
     enabled: false,
     loading: false,
@@ -358,24 +348,13 @@ function renderMapView() {
   // precipitation controls
   const radarBar = document.createElement('div');
   radarBar.className = 'radar-bar';
-  const radarRow = document.createElement('div');
-  radarRow.className = 'radar-row';
-
-  const radarBtn = document.createElement('button');
-  radarBtn.className = 'radar-toggle' + (state.radar.enabled ? ' active' : '');
-  radarBtn.dataset.overlay = 'radar';
-  radarBtn.innerHTML = state.radar.enabled ? '🌧 Радар: вкл' : '🌧 Радар';
-  radarBtn.addEventListener('click', toggleRadar);
-  radarRow.appendChild(radarBtn);
 
   const precipBtn = document.createElement('button');
   precipBtn.className = 'radar-toggle' + (state.precip.enabled ? ' active' : '');
   precipBtn.dataset.overlay = 'precip';
-  precipBtn.innerHTML = state.precip.enabled ? '🌦 Осадки: вкл' : '🌦 Осадки (прогноз)';
+  precipBtn.innerHTML = state.precip.enabled ? '🌦 Осадки: вкл' : '🌦 Осадки';
   precipBtn.addEventListener('click', togglePrecip);
-  radarRow.appendChild(precipBtn);
-
-  radarBar.appendChild(radarRow);
+  radarBar.appendChild(precipBtn);
 
   const radarInfo = document.createElement('div');
   radarInfo.className = 'radar-info';
@@ -491,39 +470,23 @@ function selectCity(r) {
   updateMarker();
 }
 
-function radarInfoText() {
-  const r = state.radar;
-  if (!r.frames.length) return 'Загрузка радара…';
-  const f = r.frames[r.index];
-  if (!f) return '';
-  const t = new Date(f.time * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-  const isNowcast = r.index >= r.nowcastFrom;
-  return isNowcast ? `Радар: прогноз на ${t}` : `Радар на ${t}`;
-}
-
 function precipInfoText() {
   const p = state.precip;
   if (p.loading) return 'Загрузка прогноза осадков…';
   if (!p.times.length) return 'Осадки (прогноз) недоступны';
-  return `Осадки (прогноз) на ${p.times[p.index]}`;
+  return `Осадки на ${p.times[p.index]}`;
 }
 
 function infoText() {
   if (state.precip.enabled) return precipInfoText();
-  if (state.radar.enabled) return radarInfoText();
-  return 'Радар — по фактическим данным (не везде есть покрытие). Осадки (прогноз) — модель на 12 ч, работает и в России.';
+  return 'Прогноз осадков по модели Open-Meteo на 12 часов вперёд.';
 }
 
 function updateOverlayUI() {
-  const radarBtn = document.querySelector('[data-overlay="radar"]');
-  if (radarBtn) {
-    radarBtn.classList.toggle('active', state.radar.enabled);
-    radarBtn.innerHTML = state.radar.enabled ? '🌧 Радар: вкл' : '🌧 Радар';
-  }
   const precipBtn = document.querySelector('[data-overlay="precip"]');
   if (precipBtn) {
     precipBtn.classList.toggle('active', state.precip.enabled);
-    precipBtn.innerHTML = state.precip.enabled ? '🌦 Осадки: вкл' : '🌦 Осадки (прогноз)';
+    precipBtn.innerHTML = state.precip.enabled ? '🌦 Осадки: вкл' : '🌦 Осадки';
   }
   const info = document.getElementById('radar-info');
   if (info) info.textContent = infoText();
@@ -542,75 +505,6 @@ function updateOverlayUI() {
   } else if (!state.precip.enabled && legend) {
     legend.remove();
   }
-}
-
-async function loadRadar() {
-  const r = state.radar;
-  try {
-    const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
-    const data = await res.json();
-    const past = data.radar?.past || [];
-    const nowcast = data.radar?.nowcast || [];
-    r.host = data.host || 'https://tilecache.rainviewer.com';
-    r.frames = [...past, ...nowcast];
-    r.nowcastFrom = past.length;
-    r.loaded = true;
-    r.index = Math.max(0, past.length - 1);
-    showRadarFrame(r.index);
-    startRadarAnimation();
-  } catch (e) {
-    const info = document.getElementById('radar-info');
-    if (info) info.textContent = 'Не удалось загрузить радар. Попробуйте позже.';
-  }
-}
-
-function showRadarFrame(index) {
-  const r = state.radar;
-  if (!state.map || !r.frames.length) return;
-  r.index = ((index % r.frames.length) + r.frames.length) % r.frames.length;
-  const f = r.frames[r.index];
-  const url = `${r.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`;
-  if (r.layer) {
-    r.layer.setUrl(url);
-  } else {
-    r.layer = L.tileLayer(url, {
-      opacity: 0.75,
-      zIndex: 10,
-      maxNativeZoom: 7,
-      maxZoom: 19,
-      attribution: 'RainViewer'
-    }).addTo(state.map);
-  }
-  updateOverlayUI();
-}
-
-function startRadarAnimation() {
-  stopRadarAnimation();
-  state.radar.timer = setInterval(() => {
-    if (!state.map || !state.radar.frames.length) return;
-    showRadarFrame(state.radar.index + 1);
-  }, 700);
-}
-
-function stopRadarAnimation() {
-  if (state.radar.timer) {
-    clearInterval(state.radar.timer);
-    state.radar.timer = null;
-  }
-}
-
-function toggleRadar() {
-  const r = state.radar;
-  r.enabled = !r.enabled;
-  if (r.enabled) {
-    if (!r.loaded) loadRadar();
-    else { showRadarFrame(r.index); startRadarAnimation(); }
-  } else {
-    stopRadarAnimation();
-    if (r.layer && state.map) state.map.removeLayer(r.layer);
-    r.layer = null;
-  }
-  updateOverlayUI();
 }
 
 function precipColor(v) {
@@ -733,14 +627,12 @@ function togglePrecip() {
 }
 
 function cleanupMap() {
-  stopRadarAnimation();
   stopPrecipAnimation();
   if (state.map) {
     try { state.map.remove(); } catch (e) {}
     state.map = null;
     state.marker = null;
   }
-  state.radar.layer = null;
   state.precip.layer = null;
 }
 
@@ -791,11 +683,7 @@ function initMap() {
   // Ensure tiles render after container is visible.
   setTimeout(() => { if (state.map) state.map.invalidateSize(); }, 100);
 
-  // Restore overlays if they were enabled.
-  if (state.radar.enabled) {
-    if (!state.radar.loaded) loadRadar();
-    else { showRadarFrame(state.radar.index); startRadarAnimation(); }
-  }
+  // Restore precipitation overlay if it was enabled.
   if (state.precip.enabled) {
     if (!state.precip.frames.length) loadPrecip();
     else { showPrecipFrame(state.precip.index); startPrecipAnimation(); }
