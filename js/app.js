@@ -21,7 +21,17 @@ const state = {
   searchQuery: '',
   searchResults: [],
   searching: false,
-  mapInitialized: false
+  mapInitialized: false,
+  radar: {
+    enabled: false,
+    loaded: false,
+    frames: [],
+    nowcastFrom: 0,
+    index: 0,
+    timer: null,
+    layer: null,
+    host: ''
+  }
 };
 
 // --- storage ---
@@ -109,6 +119,7 @@ function render() {
     btn.textContent = t.label;
     btn.addEventListener('click', () => {
       if (state.currentTab === t.id) return;
+      if (state.currentTab === 'map') cleanupMap();
       state.currentTab = t.id;
       // update active classes without full rebuild
       tabs.querySelectorAll('.tab').forEach(b => {
@@ -334,6 +345,22 @@ function renderMapView() {
   searchBox.appendChild(results);
   wrap.appendChild(searchBox);
 
+  // radar controls
+  const radarBar = document.createElement('div');
+  radarBar.className = 'radar-bar';
+  const radarBtn = document.createElement('button');
+  radarBtn.className = 'radar-toggle' + (state.radar.enabled ? ' active' : '');
+  radarBtn.innerHTML = state.radar.enabled ? '🌧 Радар осадков: вкл' : '🌧 Показать радар осадков';
+  radarBtn.addEventListener('click', toggleRadar);
+  radarBar.appendChild(radarBtn);
+
+  const radarInfo = document.createElement('div');
+  radarInfo.className = 'radar-info';
+  radarInfo.id = 'radar-info';
+  radarInfo.textContent = state.radar.enabled ? radarInfoText() : 'Прошлое 2 ч + прогноз на 30 мин вперёд';
+  radarBar.appendChild(radarInfo);
+  wrap.appendChild(radarBar);
+
   // map
   const mapWrap = document.createElement('div');
   mapWrap.className = 'map-wrap';
@@ -430,6 +457,107 @@ function selectCity(r) {
   updateMarker();
 }
 
+function radarInfoText() {
+  const r = state.radar;
+  if (!r.frames.length) return 'Загрузка радара…';
+  const f = r.frames[r.index];
+  if (!f) return '';
+  const t = new Date(f.time * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const isNowcast = r.index >= r.nowcastFrom;
+  return isNowcast ? `Прогноз осадков на ${t}` : `Радар на ${t}`;
+}
+
+function updateRadarUI() {
+  const btn = document.querySelector('.radar-toggle');
+  if (btn) {
+    btn.classList.toggle('active', state.radar.enabled);
+    btn.innerHTML = state.radar.enabled ? '🌧 Радар осадков: вкл' : '🌧 Показать радар осадков';
+  }
+  const info = document.getElementById('radar-info');
+  if (info) {
+    info.textContent = state.radar.enabled
+      ? radarInfoText()
+      : 'Прошлое 2 ч + прогноз на 30 мин вперёд';
+  }
+}
+
+async function loadRadar() {
+  const r = state.radar;
+  try {
+    const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+    const data = await res.json();
+    const past = data.radar?.past || [];
+    const nowcast = data.radar?.nowcast || [];
+    r.host = data.host || 'https://tilecache.rainviewer.com';
+    r.frames = [...past, ...nowcast];
+    r.nowcastFrom = past.length;
+    r.loaded = true;
+    r.index = Math.max(0, past.length - 1);
+    showRadarFrame(r.index);
+    startRadarAnimation();
+  } catch (e) {
+    const info = document.getElementById('radar-info');
+    if (info) info.textContent = 'Не удалось загрузить радар. Попробуйте позже.';
+  }
+}
+
+function showRadarFrame(index) {
+  const r = state.radar;
+  if (!state.map || !r.frames.length) return;
+  r.index = ((index % r.frames.length) + r.frames.length) % r.frames.length;
+  const f = r.frames[r.index];
+  const url = `${r.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`;
+  if (r.layer) {
+    r.layer.setUrl(url);
+  } else {
+    r.layer = L.tileLayer(url, {
+      opacity: 0.75,
+      zIndex: 10,
+      attribution: 'RainViewer'
+    }).addTo(state.map);
+  }
+  updateRadarUI();
+}
+
+function startRadarAnimation() {
+  stopRadarAnimation();
+  state.radar.timer = setInterval(() => {
+    if (!state.map || !state.radar.frames.length) return;
+    showRadarFrame(state.radar.index + 1);
+  }, 700);
+}
+
+function stopRadarAnimation() {
+  if (state.radar.timer) {
+    clearInterval(state.radar.timer);
+    state.radar.timer = null;
+  }
+}
+
+function toggleRadar() {
+  const r = state.radar;
+  r.enabled = !r.enabled;
+  if (r.enabled) {
+    if (!r.loaded) loadRadar();
+    else { showRadarFrame(r.index); startRadarAnimation(); }
+  } else {
+    stopRadarAnimation();
+    if (r.layer && state.map) state.map.removeLayer(r.layer);
+    r.layer = null;
+  }
+  updateRadarUI();
+}
+
+function cleanupMap() {
+  stopRadarAnimation();
+  if (state.map) {
+    try { state.map.remove(); } catch (e) {}
+    state.map = null;
+    state.marker = null;
+  }
+  state.radar.layer = null;
+}
+
 function updateMarker() {
   if (!state.map || !window.L) return;
   const lat = state.location.latitude;
@@ -476,6 +604,12 @@ function initMap() {
   });
   // Ensure tiles render after container is visible.
   setTimeout(() => { if (state.map) state.map.invalidateSize(); }, 100);
+
+  // Restore radar overlay if it was enabled.
+  if (state.radar.enabled) {
+    if (!state.radar.loaded) loadRadar();
+    else { showRadarFrame(state.radar.index); startRadarAnimation(); }
+  }
 }
 
 // --- modals ---
