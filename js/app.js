@@ -1,4 +1,4 @@
-import { fetchForecast, fetchHourly, weatherIcon, weatherText } from './weather.js';
+import { fetchForecast, fetchHourly, fetchMultiModel, weatherIcon, weatherText } from './weather.js';
 import { rateDay, rateHour, ratingColor } from './rating.js';
 
 const DEFAULT_LAT = 42.9755;
@@ -10,6 +10,8 @@ const state = {
   ratedDays: [],
   bestDates: [],
   hourly: [],
+  multiModel: [],
+  modelRatings: {},
   isLoading: false,
   errorMessage: null,
   month: new Date(),
@@ -67,6 +69,12 @@ async function loadForecast() {
   state.isLoading = true;
   state.errorMessage = null;
   if (state.currentTab === 'forecast') renderView();
+
+  // Multi-model comparison loads alongside the main forecast and never blocks it.
+  const multiPromise = fetchMultiModel(state.location.latitude, state.location.longitude, 16)
+    .then(result => { state.multiModel = result; buildModelRatings(); })
+    .catch(() => { state.multiModel = []; state.modelRatings = {}; });
+
   try {
     const [days, hourly] = await Promise.all([
       fetchForecast(state.location.latitude, state.location.longitude, 16),
@@ -84,8 +92,67 @@ async function loadForecast() {
   } catch (e) {
     state.errorMessage = 'Не удалось загрузить прогноз. Проверьте подключение к интернету.';
   }
+
+  await multiPromise;
+
   state.isLoading = false;
   if (state.currentTab === 'forecast') renderView();
+}
+
+function sameDate(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+// Rates every model's own daily series so each model can be compared fairly.
+function buildModelRatings() {
+  const ids = state.multiModel[0]?.models.map(m => m.id) || [];
+  const out = {};
+  for (const id of ids) {
+    const previous = [];
+    out[id] = state.multiModel.map(entry => {
+      const model = entry.models.find(m => m.id === id);
+      if (!model || !model.available) return { rating: 0, reasons: [] };
+      const result = rateDay(model.weather, previous);
+      previous.push(model.weather);
+      return result;
+    });
+  }
+  state.modelRatings = out;
+}
+
+function getModelEntry(date) {
+  return state.multiModel.find(e => sameDate(e.date, date)) || null;
+}
+
+// How closely the models agree on a given day.
+function modelAgreement(entry) {
+  const available = entry.models.filter(m => m.available);
+  const temps = available.map(m => m.weather.tempMax).filter(Number.isFinite);
+  const probs = available.map(m => m.weather.precipitationProbability).filter(Number.isFinite);
+  const precip = available.map(m => m.weather.precipitationSum).filter(Number.isFinite);
+  const spread = arr => arr.length ? Math.max(...arr) - Math.min(...arr) : 0;
+  const tSpread = spread(temps);
+  const pSpread = spread(probs);
+  const prSpread = spread(precip);
+
+  if (available.length < 2) {
+    return {
+      level: 'none',
+      label: available.length === 1 ? 'Данные только одной модели' : 'Недостаточно данных для сравнения',
+      tSpread, pSpread, prSpread
+    };
+  }
+
+  let level = 'high';
+  if (tSpread > 4 || pSpread > 40 || prSpread > 3) level = 'low';
+  else if (tSpread > 2 || pSpread > 20 || prSpread > 1.5) level = 'medium';
+
+  const labels = {
+    high: 'Модели согласованы',
+    medium: 'Небольшие расхождения',
+    low: 'Модели расходятся'
+  };
+  return { level, label: labels[level], tSpread, pSpread, prSpread };
 }
 
 // --- render ---
@@ -190,6 +257,16 @@ function renderForecastView() {
   bt.className = 'section-title';
   bt.textContent = 'Три лучшие даты';
   bestSection.appendChild(bt);
+  if (state.multiModel.length) {
+    const legend = document.createElement('div');
+    legend.className = 'model-legend';
+    legend.innerHTML = `
+      <span><i class="ag-mini high"></i>модели согласованы</span>
+      <span><i class="ag-mini medium"></i>небольшой разброс</span>
+      <span><i class="ag-mini low"></i>расходятся</span>
+    `;
+    bestSection.appendChild(legend);
+  }
   if (state.bestDates.length === 0) {
     const t = document.createElement('div');
     t.style.color = 'var(--muted)';
@@ -199,13 +276,21 @@ function renderForecastView() {
     for (const day of state.bestDates) {
       const btn = document.createElement('button');
       btn.className = 'best-card';
+      const entry = getModelEntry(day.weather.date);
+      const ag = entry ? modelAgreement(entry) : null;
+      const agBadge = ag && ag.level !== 'none'
+        ? `<span class="ag-mini ${ag.level}" title="${ag.label}"></span>`
+        : '';
       btn.innerHTML = `
         <div style="font-size:26px;line-height:1;margin-right:4px;">${weatherIcon(day.weather.weatherCode)}</div>
         <div>
           <div class="date">${fmtDate(day.weather.date)}</div>
           <div class="reasons">${day.reasons.slice(0,2).join(' • ')}</div>
         </div>
-        <div class="rating rating-${ratingClass(day.rating)}">${day.rating}</div>
+        <div class="best-card-right">
+          ${agBadge}
+          <div class="rating rating-${ratingClass(day.rating)}">${day.rating}</div>
+        </div>
       `;
       btn.addEventListener('click', () => openDetail(day));
       bestSection.appendChild(btn);
@@ -708,6 +793,50 @@ function openDetail(day) {
   reasons.innerHTML = d.reasons.map(r => `<li>${r}</li>`).join('');
   const far = document.getElementById('detail-far');
   far.style.display = d.isFarForecast ? 'flex' : 'none';
+
+  // multi-model comparison for this day
+  const agreementEl = document.getElementById('detail-agreement');
+  const modelsEl = document.getElementById('detail-models');
+  const entry = getModelEntry(d.weather.date);
+  if (!entry) {
+    agreementEl.style.display = 'none';
+    modelsEl.innerHTML = '<div style="color:var(--muted);font-size:13px;">Сравнение моделей недоступно</div>';
+  } else {
+    const ag = modelAgreement(entry);
+    agreementEl.style.display = 'flex';
+    agreementEl.className = `model-agreement ${ag.level}`;
+    const hint = ag.level === 'none'
+      ? ''
+      : `<span class="ag-hint">разброс температур ${ag.tSpread.toFixed(1)}°</span>`;
+    agreementEl.innerHTML = `
+      <span class="ag-dot"></span>
+      <span class="ag-label">${ag.label}</span>
+      ${hint}
+    `;
+
+    const entryIndex = state.multiModel.indexOf(entry);
+    modelsEl.innerHTML = entry.models.map(m => {
+      if (!m.available) {
+        return `
+          <div class="model-row unavailable">
+            <div class="model-name">${m.name}</div>
+            <div class="model-temp" style="color:var(--muted)">нет данных</div>
+          </div>
+        `;
+      }
+      const w = m.weather;
+      const rated = state.modelRatings[m.id]?.[entryIndex] || { rating: 0 };
+      return `
+        <div class="model-row">
+          <div class="model-name">${m.name}</div>
+          <div class="model-ic">${weatherIcon(w.weatherCode)}</div>
+          <div class="model-temp">${Math.round(w.tempMin)}…${Math.round(w.tempMax)}°</div>
+          <div class="model-precip">${w.precipitationSum.toFixed(1)} мм · ${w.precipitationProbability}%</div>
+          <div class="model-rating rating-${ratingClass(rated.rating)}">${rated.rating}</div>
+        </div>
+      `;
+    }).join('');
+  }
 
   // hourly forecast for this day with per-hour rating
   const hourlyEl = document.getElementById('detail-hourly');

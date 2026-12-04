@@ -34,6 +34,62 @@ export async function fetchHourly(latitude, longitude, days = 16) {
   return result;
 }
 
+const MODELS = [
+  { id: 'ecmwf_ifs025', name: 'ECMWF' },
+  { id: 'gfs_seamless', name: 'GFS' },
+  { id: 'icon_seamless', name: 'ICON' }
+];
+
+export async function fetchMultiModel(latitude, longitude, days = 16) {
+  const params = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max',
+    models: MODELS.map(m => m.id).join(','),
+    timezone: 'auto',
+    forecast_days: String(days)
+  });
+  const url = `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('bad response');
+  const data = await res.json();
+  const daily = data.daily;
+  const count = daily.time.length;
+  const result = [];
+  for (let i = 0; i < count; i++) {
+    const parts = daily.time[i].split('-');
+    const date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    const perModel = MODELS.map(m => {
+      const pick = (field) => {
+        const v = daily[`${field}_${m.id}`]?.[i];
+        return v === undefined ? null : v;
+      };
+      const tempMax = pick('temperature_2m_max');
+      const tempMin = pick('temperature_2m_min');
+      const precipitationSum = pick('precipitation_sum');
+      const precipitationProbability = pick('precipitation_probability_max');
+      const available = [tempMax, tempMin, precipitationSum, precipitationProbability].every(v => v !== null);
+      return {
+        id: m.id,
+        name: m.name,
+        available,
+        weather: {
+          date,
+          weatherCode: pick('weather_code') ?? 0,
+          tempMax,
+          tempMin,
+          precipitationSum,
+          precipitationProbability,
+          windSpeedMax: pick('wind_speed_10m_max'),
+          windGustsMax: pick('wind_gusts_10m_max')
+        }
+      };
+    });
+    result.push({ date, models: perModel });
+  }
+  return result;
+}
+
 export async function fetchForecast(latitude, longitude, days = 16) {
   const params = new URLSearchParams({
     latitude: String(latitude),
