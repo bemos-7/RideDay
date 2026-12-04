@@ -31,6 +31,16 @@ const state = {
     timer: null,
     layer: null,
     host: ''
+  },
+  precip: {
+    enabled: false,
+    loading: false,
+    frames: [],
+    times: [],
+    index: 0,
+    timer: null,
+    layer: null,
+    bounds: null
   }
 };
 
@@ -345,20 +355,44 @@ function renderMapView() {
   searchBox.appendChild(results);
   wrap.appendChild(searchBox);
 
-  // radar controls
+  // precipitation controls
   const radarBar = document.createElement('div');
   radarBar.className = 'radar-bar';
+  const radarRow = document.createElement('div');
+  radarRow.className = 'radar-row';
+
   const radarBtn = document.createElement('button');
   radarBtn.className = 'radar-toggle' + (state.radar.enabled ? ' active' : '');
-  radarBtn.innerHTML = state.radar.enabled ? '🌧 Радар осадков: вкл' : '🌧 Показать радар осадков';
+  radarBtn.dataset.overlay = 'radar';
+  radarBtn.innerHTML = state.radar.enabled ? '🌧 Радар: вкл' : '🌧 Радар';
   radarBtn.addEventListener('click', toggleRadar);
-  radarBar.appendChild(radarBtn);
+  radarRow.appendChild(radarBtn);
+
+  const precipBtn = document.createElement('button');
+  precipBtn.className = 'radar-toggle' + (state.precip.enabled ? ' active' : '');
+  precipBtn.dataset.overlay = 'precip';
+  precipBtn.innerHTML = state.precip.enabled ? '🌦 Осадки: вкл' : '🌦 Осадки (прогноз)';
+  precipBtn.addEventListener('click', togglePrecip);
+  radarRow.appendChild(precipBtn);
+
+  radarBar.appendChild(radarRow);
 
   const radarInfo = document.createElement('div');
   radarInfo.className = 'radar-info';
   radarInfo.id = 'radar-info';
-  radarInfo.textContent = state.radar.enabled ? radarInfoText() : 'Прошлое 2 ч + прогноз на 30 мин вперёд';
+  radarInfo.textContent = infoText();
   radarBar.appendChild(radarInfo);
+
+  if (state.precip.enabled) {
+    const legend = document.createElement('div');
+    legend.className = 'precip-legend';
+    legend.innerHTML = `
+      <span><i style="background:rgba(120,180,255,0.7)"></i>слабые</span>
+      <span><i style="background:rgba(20,90,255,0.8)"></i>умеренные</span>
+      <span><i style="background:rgba(160,0,190,0.85)"></i>сильные</span>
+    `;
+    radarBar.appendChild(legend);
+  }
   wrap.appendChild(radarBar);
 
   // map
@@ -464,20 +498,49 @@ function radarInfoText() {
   if (!f) return '';
   const t = new Date(f.time * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   const isNowcast = r.index >= r.nowcastFrom;
-  return isNowcast ? `Прогноз осадков на ${t}` : `Радар на ${t}`;
+  return isNowcast ? `Радар: прогноз на ${t}` : `Радар на ${t}`;
 }
 
-function updateRadarUI() {
-  const btn = document.querySelector('.radar-toggle');
-  if (btn) {
-    btn.classList.toggle('active', state.radar.enabled);
-    btn.innerHTML = state.radar.enabled ? '🌧 Радар осадков: вкл' : '🌧 Показать радар осадков';
+function precipInfoText() {
+  const p = state.precip;
+  if (p.loading) return 'Загрузка прогноза осадков…';
+  if (!p.times.length) return 'Осадки (прогноз) недоступны';
+  return `Осадки (прогноз) на ${p.times[p.index]}`;
+}
+
+function infoText() {
+  if (state.precip.enabled) return precipInfoText();
+  if (state.radar.enabled) return radarInfoText();
+  return 'Радар — по фактическим данным (не везде есть покрытие). Осадки (прогноз) — модель на 12 ч, работает и в России.';
+}
+
+function updateOverlayUI() {
+  const radarBtn = document.querySelector('[data-overlay="radar"]');
+  if (radarBtn) {
+    radarBtn.classList.toggle('active', state.radar.enabled);
+    radarBtn.innerHTML = state.radar.enabled ? '🌧 Радар: вкл' : '🌧 Радар';
+  }
+  const precipBtn = document.querySelector('[data-overlay="precip"]');
+  if (precipBtn) {
+    precipBtn.classList.toggle('active', state.precip.enabled);
+    precipBtn.innerHTML = state.precip.enabled ? '🌦 Осадки: вкл' : '🌦 Осадки (прогноз)';
   }
   const info = document.getElementById('radar-info');
-  if (info) {
-    info.textContent = state.radar.enabled
-      ? radarInfoText()
-      : 'Прошлое 2 ч + прогноз на 30 мин вперёд';
+  if (info) info.textContent = infoText();
+
+  const bar = document.querySelector('.radar-bar');
+  let legend = document.querySelector('.precip-legend');
+  if (state.precip.enabled && bar && !legend) {
+    legend = document.createElement('div');
+    legend.className = 'precip-legend';
+    legend.innerHTML = `
+      <span><i style="background:rgba(120,180,255,0.7)"></i>слабые</span>
+      <span><i style="background:rgba(20,90,255,0.8)"></i>умеренные</span>
+      <span><i style="background:rgba(160,0,190,0.85)"></i>сильные</span>
+    `;
+    bar.appendChild(legend);
+  } else if (!state.precip.enabled && legend) {
+    legend.remove();
   }
 }
 
@@ -518,7 +581,7 @@ function showRadarFrame(index) {
       attribution: 'RainViewer'
     }).addTo(state.map);
   }
-  updateRadarUI();
+  updateOverlayUI();
 }
 
 function startRadarAnimation() {
@@ -547,17 +610,138 @@ function toggleRadar() {
     if (r.layer && state.map) state.map.removeLayer(r.layer);
     r.layer = null;
   }
-  updateRadarUI();
+  updateOverlayUI();
+}
+
+function precipColor(v) {
+  if (v <= 0.05) return null;
+  if (v < 0.3) return 'rgba(120,180,255,0.35)';
+  if (v < 0.8) return 'rgba(60,140,255,0.45)';
+  if (v < 1.5) return 'rgba(20,90,255,0.55)';
+  if (v < 3) return 'rgba(90,0,220,0.6)';
+  return 'rgba(160,0,190,0.7)';
+}
+
+async function loadPrecip() {
+  const p = state.precip;
+  p.loading = true;
+  updateOverlayUI();
+  try {
+    const GRID = 8;
+    const LAT_SPAN = 2.4;
+    const LON_SPAN = 3.2;
+    const south = state.location.latitude - LAT_SPAN / 2;
+    const north = state.location.latitude + LAT_SPAN / 2;
+    const west = state.location.longitude - LON_SPAN / 2;
+    const east = state.location.longitude + LON_SPAN / 2;
+
+    const lats = [];
+    const lons = [];
+    for (let r = 0; r < GRID; r++) {
+      for (let c = 0; c < GRID; c++) {
+        lats.push((south + (r + 0.5) * LAT_SPAN / GRID).toFixed(4));
+        lons.push((west + (c + 0.5) * LON_SPAN / GRID).toFixed(4));
+      }
+    }
+
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats.join(',')}&longitude=${lons.join(',')}&hourly=precipitation&forecast_hours=12&timezone=auto`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('bad response');
+    const data = await res.json();
+    const arr = Array.isArray(data) ? data : [data];
+    const times = (arr[0]?.hourly?.time || []).map(t => t.split('T')[1].slice(0, 5));
+
+    const cell = 32;
+    const frames = [];
+    for (let h = 0; h < times.length; h++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = GRID * cell;
+      canvas.height = GRID * cell;
+      const ctx = canvas.getContext('2d');
+      for (let r = 0; r < GRID; r++) {
+        for (let c = 0; c < GRID; c++) {
+          const idx = r * GRID + c;
+          const v = arr[idx]?.hourly?.precipitation?.[h] ?? 0;
+          const color = precipColor(v);
+          if (color) {
+            ctx.fillStyle = color;
+            ctx.fillRect(c * cell, r * cell, cell, cell);
+          }
+        }
+      }
+      frames.push(canvas.toDataURL('image/png'));
+    }
+
+    p.frames = frames;
+    p.times = times;
+    p.bounds = [[south, west], [north, east]];
+    p.index = 0;
+    p.loading = false;
+    showPrecipFrame(0);
+    startPrecipAnimation();
+  } catch (e) {
+    p.loading = false;
+    const info = document.getElementById('radar-info');
+    if (info) info.textContent = 'Не удалось загрузить прогноз осадков';
+  }
+}
+
+function showPrecipFrame(index) {
+  const p = state.precip;
+  if (!state.map || !p.frames.length) return;
+  p.index = ((index % p.frames.length) + p.frames.length) % p.frames.length;
+  const url = p.frames[p.index];
+  if (p.layer) {
+    p.layer.setUrl(url);
+  } else {
+    p.layer = L.imageOverlay(url, p.bounds, {
+      opacity: 0.65,
+      zIndex: 10,
+      interactive: false
+    }).addTo(state.map);
+  }
+  updateOverlayUI();
+}
+
+function startPrecipAnimation() {
+  stopPrecipAnimation();
+  state.precip.timer = setInterval(() => {
+    if (!state.map || !state.precip.frames.length) return;
+    showPrecipFrame(state.precip.index + 1);
+  }, 900);
+}
+
+function stopPrecipAnimation() {
+  if (state.precip.timer) {
+    clearInterval(state.precip.timer);
+    state.precip.timer = null;
+  }
+}
+
+function togglePrecip() {
+  const p = state.precip;
+  p.enabled = !p.enabled;
+  if (p.enabled) {
+    if (!p.frames.length) loadPrecip();
+    else { showPrecipFrame(p.index); startPrecipAnimation(); }
+  } else {
+    stopPrecipAnimation();
+    if (p.layer && state.map) state.map.removeLayer(p.layer);
+    p.layer = null;
+  }
+  updateOverlayUI();
 }
 
 function cleanupMap() {
   stopRadarAnimation();
+  stopPrecipAnimation();
   if (state.map) {
     try { state.map.remove(); } catch (e) {}
     state.map = null;
     state.marker = null;
   }
   state.radar.layer = null;
+  state.precip.layer = null;
 }
 
 function updateMarker() {
@@ -607,10 +791,14 @@ function initMap() {
   // Ensure tiles render after container is visible.
   setTimeout(() => { if (state.map) state.map.invalidateSize(); }, 100);
 
-  // Restore radar overlay if it was enabled.
+  // Restore overlays if they were enabled.
   if (state.radar.enabled) {
     if (!state.radar.loaded) loadRadar();
     else { showRadarFrame(state.radar.index); startRadarAnimation(); }
+  }
+  if (state.precip.enabled) {
+    if (!state.precip.frames.length) loadPrecip();
+    else { showPrecipFrame(state.precip.index); startPrecipAnimation(); }
   }
 }
 

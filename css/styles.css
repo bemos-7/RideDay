@@ -373,6 +373,11 @@ body {
   gap: 6px;
   margin-bottom: 10px;
 }
+.radar-row {
+  display: flex;
+  gap: 8px;
+}
+.radar-row .radar-toggle { flex: 1; }
 .radar-toggle {
   background: var(--card);
   border: 1px solid var(--card-border);
@@ -394,6 +399,20 @@ body {
   font-size: 12px;
   color: var(--muted);
   padding-left: 4px;
+}
+.precip-legend {
+  display: flex;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--muted);
+  padding-left: 4px;
+}
+.precip-legend span { display: flex; align-items: center; gap: 5px; }
+.precip-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 8px;
+  border-radius: 2px;
 }
 
 .map-hint {
