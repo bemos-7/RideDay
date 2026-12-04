@@ -2,7 +2,7 @@ export async function fetchHourly(latitude, longitude, days = 16) {
   const params = new URLSearchParams({
     latitude: String(latitude),
     longitude: String(longitude),
-    hourly: 'temperature_2m,precipitation,weather_code,wind_speed_10m',
+    hourly: 'temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m',
     timezone: 'auto',
     forecast_days: String(days)
   });
@@ -25,8 +25,10 @@ export async function fetchHourly(latitude, longitude, days = 16) {
       time: timePart.slice(0,5),
       temperature: h.temperature_2m?.[i] ?? 0,
       precipitation: h.precipitation?.[i] ?? 0,
+      precipitationProbability: h.precipitation_probability?.[i] ?? 0,
       weatherCode: h.weather_code?.[i] ?? 0,
-      windSpeed: h.wind_speed_10m?.[i] ?? 0
+      windSpeed: h.wind_speed_10m?.[i] ?? 0,
+      windGusts: h.wind_gusts_10m?.[i] ?? 0
     });
   }
   return result;

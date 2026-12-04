@@ -1,5 +1,5 @@
 import { fetchForecast, fetchHourly, weatherIcon, weatherText } from './weather.js';
-import { rateDay, ratingColor } from './rating.js';
+import { rateDay, rateHour, ratingColor } from './rating.js';
 
 const DEFAULT_LAT = 42.9755;
 const DEFAULT_LON = 47.4647;
@@ -497,22 +497,47 @@ function openDetail(day) {
   const far = document.getElementById('detail-far');
   far.style.display = d.isFarForecast ? 'flex' : 'none';
 
-  // hourly forecast for this day
+  // hourly forecast for this day with per-hour rating
   const hourlyEl = document.getElementById('detail-hourly');
+  const bestEl = document.getElementById('detail-best-hours');
   hourlyEl.innerHTML = '';
+  bestEl.innerHTML = '';
+
   const dayStart = startOfDay(d.weather.date);
   const hours = state.hourly.filter(h => startOfDay(h.date).getTime() === dayStart.getTime());
+
   if (hours.length === 0) {
     hourlyEl.innerHTML = '<div style="color:var(--muted);font-size:13px;">Нет данных по часам</div>';
+    bestEl.innerHTML = '<div style="color:var(--muted);font-size:13px;">Нет данных по часам</div>';
   } else {
-    for (const h of hours) {
+    const ratedHours = hours.map(h => ({ ...h, ...rateHour(h) }));
+
+    // Выбираем лучшие часы в светлое время (6:00–21:00), если их мало — из всех.
+    const daylight = ratedHours.filter(h => h.hour >= 6 && h.hour <= 21);
+    const pool = daylight.length >= 3 ? daylight : ratedHours;
+    const bestHours = [...pool].sort((a, b) => b.rating - a.rating).slice(0, 3);
+
+    for (const h of bestHours) {
       const item = document.createElement('div');
-      item.className = 'hourly-item';
+      item.className = 'best-hour';
+      item.innerHTML = `
+        <div class="bh-time">${h.time}</div>
+        <div class="bh-ic">${weatherIcon(h.weatherCode)}</div>
+        <div class="bh-desc">${h.reasons.slice(0, 2).join(' • ')}</div>
+        <div class="bh-rating rating-${ratingClass(h.rating)}">${h.rating}</div>
+      `;
+      bestEl.appendChild(item);
+    }
+
+    for (const h of ratedHours) {
+      const item = document.createElement('div');
+      item.className = `hourly-item ${ratingClass(h.rating)}`;
       item.innerHTML = `
         <div class="h">${h.time}</div>
         <div class="ic">${weatherIcon(h.weatherCode)}</div>
         <div class="t">${Math.round(h.temperature)}°</div>
         <div class="p">${h.precipitation.toFixed(1)} мм</div>
+        <div class="hr">${h.rating}</div>
       `;
       hourlyEl.appendChild(item);
     }
