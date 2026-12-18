@@ -772,40 +772,103 @@ function initModals() {
 }
 
 // --- snow ---
+function createSnowflakePath(detailed) {
+  const path = new Path2D();
+  const point = (angle, distance) => [Math.cos(angle) * distance, Math.sin(angle) * distance];
+  for (let i = 0; i < 6; i++) {
+    const angle = i * Math.PI / 3;
+    path.moveTo(0, 0);
+    path.lineTo(...point(angle, 1));
+    for (const distance of detailed ? [0.4, 0.7] : [0.58]) {
+      const [x, y] = point(angle, distance);
+      const length = detailed ? 0.24 : 0.3;
+      for (const side of [-1, 1]) {
+        const branchAngle = angle + side * Math.PI / 3;
+        path.moveTo(x, y);
+        path.lineTo(x + Math.cos(branchAngle) * length, y + Math.sin(branchAngle) * length);
+      }
+    }
+  }
+  return path;
+}
+
 function startSnow() {
   const canvas = document.getElementById('snow');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
-  let w = canvas.width = window.innerWidth;
-  let h = canvas.height = window.innerHeight;
-  window.addEventListener('resize', () => {
-    w = canvas.width = window.innerWidth;
-    h = canvas.height = window.innerHeight;
-  });
-  const flakes = Array.from({length: 70}, () => ({
+  if (!ctx) return;
+  let w = window.innerWidth;
+  let h = window.innerHeight;
+  const paths = [createSnowflakePath(false), createSnowflakePath(true)];
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const flakeCount = Math.min(50, Math.max(24, Math.round(w * h / 10000)));
+  const flakes = Array.from({length: flakeCount}, () => ({
     x: Math.random() * w,
     y: Math.random() * h,
-    r: Math.random() * 2.5 + 0.8,
-    speed: Math.random() * 0.8 + 0.3,
-    drift: Math.random() * 0.6 - 0.3,
-    opacity: Math.random() * 0.5 + 0.3
+    r: Math.random() * 6 + 4.5,
+    speed: Math.random() * 22 + 17,
+    drift: Math.random() * 12 - 6,
+    phase: Math.random() * Math.PI * 2,
+    angle: Math.random() * Math.PI * 2,
+    spin: (Math.random() * 0.35 + 0.1) * (Math.random() < 0.5 ? -1 : 1),
+    opacity: Math.random() * 0.3 + 0.32,
+    detailed: Math.random() < 0.5 ? 0 : 1
   }));
-  function frame() {
+
+  function draw() {
     ctx.clearRect(0, 0, w, h);
     for (const f of flakes) {
-      f.y += f.speed;
-      f.x += f.drift;
-      if (f.y > h) { f.y = -5; f.x = Math.random() * w; }
-      if (f.x > w) f.x = 0;
-      if (f.x < 0) f.x = w;
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,${f.opacity})`;
-      ctx.fill();
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.rotate(f.angle);
+      ctx.scale(f.r, f.r);
+      ctx.strokeStyle = `rgba(224,242,255,${f.opacity})`;
+      ctx.lineWidth = Math.max(0.85 / f.r, 0.12);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke(paths[f.detailed]);
+      ctx.restore();
     }
-    requestAnimationFrame(frame);
   }
-  frame();
+
+  let animationId = null;
+  let lastTime = null;
+  function frame(time) {
+    const dt = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, 0.05);
+    lastTime = time;
+    for (const f of flakes) {
+      f.phase += dt * 0.9;
+      f.y += f.speed * dt;
+      f.x += (f.drift + Math.sin(f.phase) * 9) * dt;
+      f.angle += f.spin * dt;
+      if (f.y > h + f.r) { f.y = -f.r; f.x = Math.random() * w; }
+      if (f.x > w + f.r) f.x = -f.r;
+      if (f.x < -f.r) f.x = w + f.r;
+    }
+    draw();
+    animationId = requestAnimationFrame(frame);
+  }
+  function updateAnimation() {
+    if (animationId !== null) cancelAnimationFrame(animationId);
+    animationId = null;
+    lastTime = null;
+    if (!document.hidden && !reducedMotion.matches) animationId = requestAnimationFrame(frame);
+    else draw();
+  }
+  function resize() {
+    w = window.innerWidth;
+    h = window.innerHeight;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    draw();
+  }
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', updateAnimation);
+  reducedMotion.addEventListener('change', updateAnimation);
+  resize();
+  updateAnimation();
 }
 
 // --- init ---
