@@ -792,6 +792,20 @@ function createSnowflakePath(detailed) {
   return path;
 }
 
+function createHorsePath() {
+  return new Path2D(
+    'M 13 20 C 8 17 5 20 3 26 C 2 29 1 31 0 32 ' +
+    'C 6 32 8 28 9 24 C 10 22 12 22 14 23 ' +
+    'C 13 27 15 30 18 32 L 16 37 L 11 44 L 15 45 ' +
+    'L 21 39 L 24 32 L 29 32 L 28 38 L 25 44 L 29 45 ' +
+    'L 33 39 L 35 32 L 39 30 L 42 36 L 47 39 L 49 37 ' +
+    'L 45 33 L 44 27 C 47 23 47 20 49 17 L 54 19 ' +
+    'C 57 19 60 16 59 14 L 54 10 L 51 8 L 50 3 L 47 7 ' +
+    'L 44 5 L 44 10 L 41 12 L 42 13 L 38 17 ' +
+    'C 33 20 27 17 22 17 C 18 16 15 17 13 20 Z'
+  );
+}
+
 function startSnow() {
   const canvas = document.getElementById('snow');
   if (!canvas) return;
@@ -800,8 +814,11 @@ function startSnow() {
   let w = window.innerWidth;
   let h = window.innerHeight;
   const paths = [createSnowflakePath(false), createSnowflakePath(true)];
+  const horsePath = createHorsePath();
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const flakes = [];
+  const horses = [];
+  let particles = [];
 
   function createFlake() {
     const depth = Math.random();
@@ -822,21 +839,44 @@ function startSnow() {
     };
   }
 
+  function createHorse() {
+    const depth = 0.5 + Math.random() * 0.4;
+    return {
+      isHorse: true,
+      x: Math.random() * w,
+      y: Math.random() * h,
+      depth,
+      r: 11 + depth * 7,
+      speed: 10 + depth * 24,
+      drift: (Math.random() * 2 - 1) * 6,
+      phase: Math.random() * Math.PI * 2,
+      angle: 0,
+      tiltPhase: Math.random() * Math.PI * 2,
+      turnRate: 0.4 + Math.random() * 0.4,
+      opacity: 0.45 + Math.random() * 0.25,
+      facing: Math.random() < 0.5 ? -1 : 1
+    };
+  }
+
   function resizeFlakes() {
     const count = Math.min(26, Math.max(10, Math.round(w * h / 22000)));
     while (flakes.length < count) flakes.push(createFlake());
     flakes.sort((a, b) => a.depth - b.depth);
     if (flakes.length > count) flakes.length = count;
+    const horseCount = w < 540 ? 1 : 2;
+    while (horses.length < horseCount) horses.push(createHorse());
+    horses.length = horseCount;
+    particles = [...flakes, ...horses].sort((a, b) => a.depth - b.depth);
   }
 
   function draw() {
     ctx.clearRect(0, 0, w, h);
-    for (const f of flakes) {
+    for (const f of particles) {
       ctx.save();
       ctx.translate(f.x, f.y);
       // Project a tilted snow crystal onto the canvas as it turns in space.
-      const tiltX = Math.sin(f.tiltPhase) * 1.15;
-      const tiltY = Math.sin(f.tiltPhase * 0.73 + f.phase) * 0.95;
+      const tiltX = Math.sin(f.tiltPhase) * (f.isHorse ? 0.3 : 1.15);
+      const tiltY = Math.sin(f.tiltPhase * 0.73 + f.phase) * (f.isHorse ? 0.55 : 0.95);
       const cosX = Math.cos(tiltX), sinX = Math.sin(tiltX);
       const cosY = Math.cos(tiltY), sinY = Math.sin(tiltY);
       const cosZ = Math.cos(f.angle), sinZ = Math.sin(f.angle);
@@ -846,12 +886,24 @@ function startSnow() {
         sinX * sinY * sinZ + cosX * cosZ,
         0, 0
       );
-      ctx.scale(f.r, f.r);
-      ctx.strokeStyle = `rgba(224,242,255,${f.opacity})`;
-      ctx.lineWidth = Math.max(0.85 / f.r, 0.12);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.stroke(paths[f.detailed]);
+      if (f.isHorse) {
+        const scale = f.r * 2 / 60;
+        ctx.scale(scale * f.facing, scale);
+        ctx.translate(-30, -24);
+        ctx.fillStyle = `rgba(224,242,255,${f.opacity})`;
+        ctx.fill(horsePath);
+        ctx.beginPath();
+        ctx.arc(52, 12, 1.1, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(35,55,70,0.8)';
+        ctx.fill();
+      } else {
+        ctx.scale(f.r, f.r);
+        ctx.strokeStyle = `rgba(224,242,255,${f.opacity})`;
+        ctx.lineWidth = Math.max(0.85 / f.r, 0.12);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke(paths[f.detailed]);
+      }
       ctx.restore();
     }
   }
@@ -861,12 +913,13 @@ function startSnow() {
   function frame(time) {
     const dt = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, 0.05);
     lastTime = time;
-    for (const f of flakes) {
+    for (const f of particles) {
       f.phase += dt * 0.9;
       f.tiltPhase += dt * f.turnRate;
       f.y += f.speed * dt;
       f.x += (f.drift + Math.sin(f.phase) * (3 + f.depth * 6)) * dt;
-      f.angle += f.spin * dt;
+      if (f.isHorse) f.angle = Math.sin(f.phase * 0.8) * 0.28;
+      else f.angle += f.spin * dt;
       if (f.y > h + f.r) { f.y = -f.r; f.x = Math.random() * w; }
       if (f.x > w + f.r) f.x = -f.r;
       if (f.x < -f.r) f.x = w + f.r;
