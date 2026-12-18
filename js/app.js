@@ -801,26 +801,51 @@ function startSnow() {
   let h = window.innerHeight;
   const paths = [createSnowflakePath(false), createSnowflakePath(true)];
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const flakeCount = Math.min(50, Math.max(24, Math.round(w * h / 10000)));
-  const flakes = Array.from({length: flakeCount}, () => ({
-    x: Math.random() * w,
-    y: Math.random() * h,
-    r: Math.random() * 6 + 4.5,
-    speed: Math.random() * 22 + 17,
-    drift: Math.random() * 12 - 6,
-    phase: Math.random() * Math.PI * 2,
-    angle: Math.random() * Math.PI * 2,
-    spin: (Math.random() * 0.35 + 0.1) * (Math.random() < 0.5 ? -1 : 1),
-    opacity: Math.random() * 0.3 + 0.32,
-    detailed: Math.random() < 0.5 ? 0 : 1
-  }));
+  const flakes = [];
+
+  function createFlake() {
+    const depth = Math.random();
+    return {
+      x: Math.random() * w,
+      y: Math.random() * h,
+      depth,
+      r: 2.8 + depth * 8 + Math.random() * 1.5,
+      speed: 10 + depth * 24 + Math.random() * 6,
+      drift: (Math.random() * 2 - 1) * (3 + depth * 5),
+      phase: Math.random() * Math.PI * 2,
+      angle: Math.random() * Math.PI * 2,
+      spin: (0.08 + Math.random() * 0.3) * (Math.random() < 0.5 ? -1 : 1),
+      tiltPhase: Math.random() * Math.PI * 2,
+      turnRate: 0.4 + Math.random() * 0.6,
+      opacity: 0.18 + depth * 0.43 + Math.random() * 0.1,
+      detailed: depth > 0.55 ? 1 : 0
+    };
+  }
+
+  function resizeFlakes() {
+    const count = Math.min(26, Math.max(10, Math.round(w * h / 22000)));
+    while (flakes.length < count) flakes.push(createFlake());
+    flakes.sort((a, b) => a.depth - b.depth);
+    if (flakes.length > count) flakes.length = count;
+  }
 
   function draw() {
     ctx.clearRect(0, 0, w, h);
     for (const f of flakes) {
       ctx.save();
       ctx.translate(f.x, f.y);
-      ctx.rotate(f.angle);
+      // Project a tilted snow crystal onto the canvas as it turns in space.
+      const tiltX = Math.sin(f.tiltPhase) * 1.15;
+      const tiltY = Math.sin(f.tiltPhase * 0.73 + f.phase) * 0.95;
+      const cosX = Math.cos(tiltX), sinX = Math.sin(tiltX);
+      const cosY = Math.cos(tiltY), sinY = Math.sin(tiltY);
+      const cosZ = Math.cos(f.angle), sinZ = Math.sin(f.angle);
+      ctx.transform(
+        cosY * cosZ, cosY * sinZ,
+        sinX * sinY * cosZ - cosX * sinZ,
+        sinX * sinY * sinZ + cosX * cosZ,
+        0, 0
+      );
       ctx.scale(f.r, f.r);
       ctx.strokeStyle = `rgba(224,242,255,${f.opacity})`;
       ctx.lineWidth = Math.max(0.85 / f.r, 0.12);
@@ -838,8 +863,9 @@ function startSnow() {
     lastTime = time;
     for (const f of flakes) {
       f.phase += dt * 0.9;
+      f.tiltPhase += dt * f.turnRate;
       f.y += f.speed * dt;
-      f.x += (f.drift + Math.sin(f.phase) * 9) * dt;
+      f.x += (f.drift + Math.sin(f.phase) * (3 + f.depth * 6)) * dt;
       f.angle += f.spin * dt;
       if (f.y > h + f.r) { f.y = -f.r; f.x = Math.random() * w; }
       if (f.x > w + f.r) f.x = -f.r;
@@ -858,6 +884,7 @@ function startSnow() {
   function resize() {
     w = window.innerWidth;
     h = window.innerHeight;
+    resizeFlakes();
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(w * ratio);
     canvas.height = Math.round(h * ratio);
