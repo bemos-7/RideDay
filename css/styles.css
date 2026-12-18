@@ -464,3 +464,79 @@ body {
 .best-card:active { transform: scale(0.98); }
 .icon-btn:active { transform: scale(0.92); }
 .cal-cell.rated:active { transform: scale(0.9); }
+
+/* Winter decorations */
+.app::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 38px;
+  margin: -8px 0 2px;
+  background: url("/icons/holiday-garland.svg") center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+.holiday-ornaments {
+  display: block;
+  flex: 0 0 76px;
+  height: 44px;
+  background: url("/icons/holiday-ornaments.svg") center / contain no-repeat;
+  pointer-events: none;
+}
+
+.best-card, .calendar {
+  position: relative;
+}
+
+.best-card::before, .calendar::before {
+  content: "";
+  position: absolute;
+  top: -11px;
+  left: 7%;
+  width: 53%;
+  height: 16px;
+  background: url("/icons/snow-cap.svg?v=2") center / 100% 100% no-repeat;
+  opacity: .8;
+  pointer-events: none;
+}
+
+.best-card::after, .calendar::after {
+  content: "";
+  position: absolute;
+  top: -7px;
+  right: 8%;
+  width: 19%;
+  height: 11px;
+  background: url("/icons/snow-cap.svg?v=2") center / 100% 100% no-repeat;
+  opacity: .7;
+  pointer-events: none;
+}
+
+.best-card { margin-bottom: 14px; }
+.section-title { margin-bottom: 15px; }
+
+.best-card:nth-of-type(even)::before {
+  left: auto;
+  right: 6%;
+  width: 47%;
+  transform: scaleX(-1);
+}
+
+.best-card:nth-of-type(even)::after {
+  left: 10%;
+  right: auto;
+  width: 23%;
+}
+
+.best-card:nth-of-type(3n)::before { width: 62%; }
+
+.calendar::before {
+  left: 8%;
+  width: 55%;
+  height: 17px;
+  top: -12px;
+}
+
+@media (max-width: 360px) {
+  .holiday-ornaments { flex-basis: 62px; height: 38px; }
+}

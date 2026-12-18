@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 52">
+  <defs>
+    <linearGradient id="sock" x2=".8" y2="1">
+      <stop stop-color="#ff8873"/><stop offset=".5" stop-color="#dc5149"/><stop offset="1" stop-color="#9f3438"/>
+    </linearGradient>
+    <clipPath id="cane">
+      <path d="M16 42 L27 12 C30 4 41 6 42 14 C43 19 37 20 36 16 C35 12 32 12 30 16 L20 44 Q17 47 16 42Z"/>
+    </clipPath>
+  </defs>
+  <g transform="rotate(-9 29 27)">
+    <path d="M16 42 L27 12 C30 4 41 6 42 14 C43 19 37 20 36 16 C35 12 32 12 30 16 L20 44 Q17 47 16 42Z" fill="#f8eee0" stroke="#e6d3c1" stroke-width=".8"/>
+    <g clip-path="url(#cane)" stroke="#d84b46" stroke-width="4">
+      <path d="M11 37l13 6 M15 27l13 6 M19 17l13 6 M23 7l13 6 M35 5l10 8"/>
+    </g>
+  </g>
+  <g transform="rotate(8 62 27)">
+    <path d="M54 13 H70 L68 30 Q69 35 64 39 L55 45 Q49 48 43 42 Q39 37 46 33 L53 29Z" fill="url(#sock)" stroke="#f19a7d" stroke-width=".8"/>
+    <path d="M54 6 H71 Q74 6 73 10 L72 16 H52 L51 10 Q51 6 54 6Z" fill="#f4e8d6" stroke="#d1bda9" stroke-width=".8"/>
+    <path d="M56 9h12 M54 12h15" stroke="#d4c0ac" stroke-width="1" stroke-linecap="round"/>
+    <path d="M60 20l1.6 3.2 3.5.5-2.5 2.5.6 3.5-3.2-1.7-3.2 1.7.6-3.5-2.5-2.5 3.5-.5Z" fill="#ffdf96"/>
+    <path d="M45 35 Q51 35 54 42" fill="none" stroke="#ffc0a1" stroke-width="1.4"/>
+  </g>
+</svg>

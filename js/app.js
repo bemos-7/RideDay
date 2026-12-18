@@ -102,6 +102,10 @@ function render() {
   const title = document.createElement('h1');
   title.textContent = 'RideDay';
   topbar.appendChild(title);
+  const ornaments = document.createElement('span');
+  ornaments.className = 'holiday-ornaments';
+  ornaments.setAttribute('aria-hidden', 'true');
+  topbar.appendChild(ornaments);
   container.appendChild(topbar);
 
   const header = document.createElement('div');
