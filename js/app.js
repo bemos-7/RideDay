@@ -772,40 +772,211 @@ function initModals() {
 }
 
 // --- snow ---
+function createSnowflakePath(detailed) {
+  const path = new Path2D();
+  const point = (angle, distance) => [Math.cos(angle) * distance, Math.sin(angle) * distance];
+  for (let i = 0; i < 6; i++) {
+    const angle = i * Math.PI / 3;
+    path.moveTo(0, 0);
+    path.lineTo(...point(angle, 1));
+    for (const distance of detailed ? [0.4, 0.7] : [0.58]) {
+      const [x, y] = point(angle, distance);
+      const length = detailed ? 0.24 : 0.3;
+      for (const side of [-1, 1]) {
+        const branchAngle = angle + side * Math.PI / 3;
+        path.moveTo(x, y);
+        path.lineTo(x + Math.cos(branchAngle) * length, y + Math.sin(branchAngle) * length);
+      }
+    }
+  }
+  return path;
+}
+
+function createHorsePath() {
+  return new Path2D(
+    'M 13 20 C 8 17 5 20 3 26 C 2 29 1 31 0 32 ' +
+    'C 6 32 8 28 9 24 C 10 22 12 22 14 23 ' +
+    'C 13 27 15 30 18 32 L 16 37 L 11 44 L 15 45 ' +
+    'L 21 39 L 24 32 L 29 32 L 28 38 L 25 44 L 29 45 ' +
+    'L 33 39 L 35 32 L 39 30 L 42 36 L 47 39 L 49 37 ' +
+    'L 45 33 L 44 27 C 47 23 47 20 49 17 L 54 19 ' +
+    'C 57 19 60 16 59 14 L 54 10 L 51 8 L 50 3 L 47 7 ' +
+    'L 44 5 L 44 10 L 41 12 L 42 13 L 38 17 ' +
+    'C 33 20 27 17 22 17 C 18 16 15 17 13 20 Z'
+  );
+}
+
 function startSnow() {
   const canvas = document.getElementById('snow');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
-  let w = canvas.width = window.innerWidth;
-  let h = canvas.height = window.innerHeight;
-  window.addEventListener('resize', () => {
-    w = canvas.width = window.innerWidth;
-    h = canvas.height = window.innerHeight;
-  });
-  const flakes = Array.from({length: 70}, () => ({
-    x: Math.random() * w,
-    y: Math.random() * h,
-    r: Math.random() * 2.5 + 0.8,
-    speed: Math.random() * 0.8 + 0.3,
-    drift: Math.random() * 0.6 - 0.3,
-    opacity: Math.random() * 0.5 + 0.3
-  }));
-  function frame() {
-    ctx.clearRect(0, 0, w, h);
-    for (const f of flakes) {
-      f.y += f.speed;
-      f.x += f.drift;
-      if (f.y > h) { f.y = -5; f.x = Math.random() * w; }
-      if (f.x > w) f.x = 0;
-      if (f.x < 0) f.x = w;
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,${f.opacity})`;
-      ctx.fill();
-    }
-    requestAnimationFrame(frame);
+  if (!ctx) return;
+  let w = window.innerWidth;
+  let h = window.innerHeight;
+  const paths = [createSnowflakePath(false), createSnowflakePath(true)];
+  const horsePath = createHorsePath();
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const flakes = [];
+  const horses = [];
+  const snowGrains = [];
+  let particles = [];
+
+  function createSnowGrain() {
+    const depth = Math.random();
+    return {
+      isGrain: true,
+      x: Math.random() * w,
+      y: Math.random() * h,
+      depth,
+      r: 0.55 + depth * 1.45 + Math.random() * 0.35,
+      speed: 8 + depth * 22 + Math.random() * 5,
+      drift: (Math.random() * 2 - 1) * (2 + depth * 4),
+      phase: Math.random() * Math.PI * 2,
+      opacity: 0.2 + depth * 0.4 + Math.random() * 0.1
+    };
   }
-  frame();
+
+  function createFlake() {
+    const depth = Math.random();
+    return {
+      x: Math.random() * w,
+      y: Math.random() * h,
+      depth,
+      r: 2.8 + depth * 8 + Math.random() * 1.5,
+      speed: 10 + depth * 24 + Math.random() * 6,
+      drift: (Math.random() * 2 - 1) * (3 + depth * 5),
+      phase: Math.random() * Math.PI * 2,
+      angle: Math.random() * Math.PI * 2,
+      spin: (0.08 + Math.random() * 0.3) * (Math.random() < 0.5 ? -1 : 1),
+      tiltPhase: Math.random() * Math.PI * 2,
+      turnRate: 0.4 + Math.random() * 0.6,
+      opacity: 0.18 + depth * 0.43 + Math.random() * 0.1,
+      detailed: depth > 0.55 ? 1 : 0
+    };
+  }
+
+  function createHorse() {
+    const depth = 0.5 + Math.random() * 0.4;
+    return {
+      isHorse: true,
+      x: Math.random() * w,
+      y: Math.random() * h,
+      depth,
+      r: 11 + depth * 7,
+      speed: 10 + depth * 24,
+      drift: (Math.random() * 2 - 1) * 6,
+      phase: Math.random() * Math.PI * 2,
+      angle: 0,
+      tiltPhase: Math.random() * Math.PI * 2,
+      turnRate: 0.4 + Math.random() * 0.4,
+      opacity: 0.45 + Math.random() * 0.25,
+      facing: Math.random() < 0.5 ? -1 : 1
+    };
+  }
+
+  function resizeFlakes() {
+    const count = Math.min(26, Math.max(10, Math.round(w * h / 22000)));
+    while (flakes.length < count) flakes.push(createFlake());
+    flakes.sort((a, b) => a.depth - b.depth);
+    if (flakes.length > count) flakes.length = count;
+    const horseCount = w < 540 ? 1 : 2;
+    while (horses.length < horseCount) horses.push(createHorse());
+    horses.length = horseCount;
+    const grainCount = Math.min(110, Math.max(22, Math.round(w * h / 8500)));
+    while (snowGrains.length < grainCount) snowGrains.push(createSnowGrain());
+    snowGrains.length = grainCount;
+    particles = [...snowGrains, ...flakes, ...horses].sort((a, b) => a.depth - b.depth);
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, w, h);
+    for (const f of particles) {
+      if (f.isGrain) {
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,255,255,${f.opacity})`;
+        ctx.fill();
+        continue;
+      }
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      // Project a tilted snow crystal onto the canvas as it turns in space.
+      const tiltX = Math.sin(f.tiltPhase) * (f.isHorse ? 0.3 : 1.15);
+      const tiltY = Math.sin(f.tiltPhase * 0.73 + f.phase) * (f.isHorse ? 0.55 : 0.95);
+      const cosX = Math.cos(tiltX), sinX = Math.sin(tiltX);
+      const cosY = Math.cos(tiltY), sinY = Math.sin(tiltY);
+      const cosZ = Math.cos(f.angle), sinZ = Math.sin(f.angle);
+      ctx.transform(
+        cosY * cosZ, cosY * sinZ,
+        sinX * sinY * cosZ - cosX * sinZ,
+        sinX * sinY * sinZ + cosX * cosZ,
+        0, 0
+      );
+      if (f.isHorse) {
+        const scale = f.r * 2 / 60;
+        ctx.scale(scale * f.facing, scale);
+        ctx.translate(-30, -24);
+        ctx.fillStyle = `rgba(224,242,255,${f.opacity})`;
+        ctx.fill(horsePath);
+        ctx.beginPath();
+        ctx.arc(52, 12, 1.1, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(35,55,70,0.8)';
+        ctx.fill();
+      } else {
+        ctx.scale(f.r, f.r);
+        ctx.strokeStyle = `rgba(224,242,255,${f.opacity})`;
+        ctx.lineWidth = Math.max(0.85 / f.r, 0.12);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke(paths[f.detailed]);
+      }
+      ctx.restore();
+    }
+  }
+
+  let animationId = null;
+  let lastTime = null;
+  function frame(time) {
+    const dt = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, 0.05);
+    lastTime = time;
+    for (const f of particles) {
+      f.phase += dt * 0.9;
+      f.y += f.speed * dt;
+      f.x += (f.drift + Math.sin(f.phase) * (3 + f.depth * 6)) * dt;
+      if (!f.isGrain) {
+        f.tiltPhase += dt * f.turnRate;
+        if (f.isHorse) f.angle = Math.sin(f.phase * 0.8) * 0.28;
+        else f.angle += f.spin * dt;
+      }
+      if (f.y > h + f.r) { f.y = -f.r; f.x = Math.random() * w; }
+      if (f.x > w + f.r) f.x = -f.r;
+      if (f.x < -f.r) f.x = w + f.r;
+    }
+    draw();
+    animationId = requestAnimationFrame(frame);
+  }
+  function updateAnimation() {
+    if (animationId !== null) cancelAnimationFrame(animationId);
+    animationId = null;
+    lastTime = null;
+    if (!document.hidden && !reducedMotion.matches) animationId = requestAnimationFrame(frame);
+    else draw();
+  }
+  function resize() {
+    w = window.innerWidth;
+    h = window.innerHeight;
+    resizeFlakes();
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    draw();
+  }
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', updateAnimation);
+  reducedMotion.addEventListener('change', updateAnimation);
+  resize();
+  updateAnimation();
 }
 
 // --- init ---
