@@ -818,7 +818,23 @@ function startSnow() {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const flakes = [];
   const horses = [];
+  const snowGrains = [];
   let particles = [];
+
+  function createSnowGrain() {
+    const depth = Math.random();
+    return {
+      isGrain: true,
+      x: Math.random() * w,
+      y: Math.random() * h,
+      depth,
+      r: 0.55 + depth * 1.45 + Math.random() * 0.35,
+      speed: 8 + depth * 22 + Math.random() * 5,
+      drift: (Math.random() * 2 - 1) * (2 + depth * 4),
+      phase: Math.random() * Math.PI * 2,
+      opacity: 0.2 + depth * 0.4 + Math.random() * 0.1
+    };
+  }
 
   function createFlake() {
     const depth = Math.random();
@@ -866,12 +882,22 @@ function startSnow() {
     const horseCount = w < 540 ? 1 : 2;
     while (horses.length < horseCount) horses.push(createHorse());
     horses.length = horseCount;
-    particles = [...flakes, ...horses].sort((a, b) => a.depth - b.depth);
+    const grainCount = Math.min(110, Math.max(22, Math.round(w * h / 8500)));
+    while (snowGrains.length < grainCount) snowGrains.push(createSnowGrain());
+    snowGrains.length = grainCount;
+    particles = [...snowGrains, ...flakes, ...horses].sort((a, b) => a.depth - b.depth);
   }
 
   function draw() {
     ctx.clearRect(0, 0, w, h);
     for (const f of particles) {
+      if (f.isGrain) {
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,255,255,${f.opacity})`;
+        ctx.fill();
+        continue;
+      }
       ctx.save();
       ctx.translate(f.x, f.y);
       // Project a tilted snow crystal onto the canvas as it turns in space.
@@ -915,11 +941,13 @@ function startSnow() {
     lastTime = time;
     for (const f of particles) {
       f.phase += dt * 0.9;
-      f.tiltPhase += dt * f.turnRate;
       f.y += f.speed * dt;
       f.x += (f.drift + Math.sin(f.phase) * (3 + f.depth * 6)) * dt;
-      if (f.isHorse) f.angle = Math.sin(f.phase * 0.8) * 0.28;
-      else f.angle += f.spin * dt;
+      if (!f.isGrain) {
+        f.tiltPhase += dt * f.turnRate;
+        if (f.isHorse) f.angle = Math.sin(f.phase * 0.8) * 0.28;
+        else f.angle += f.spin * dt;
+      }
       if (f.y > h + f.r) { f.y = -f.r; f.x = Math.random() * w; }
       if (f.x > w + f.r) f.x = -f.r;
       if (f.x < -f.r) f.x = w + f.r;
